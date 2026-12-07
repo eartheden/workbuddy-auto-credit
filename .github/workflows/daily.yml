@@ -1,0 +1,63 @@
+name: WorkBuddy 每日积分
+
+# 云端兜底：电脑关机也能领。
+# 需要仓库 Secret WB_REFRESH_TOKEN（长效令牌，约 60 天有效）。
+# 未配置该 Secret 时任务会直接失败并提示，不会静默空跑。
+on:
+  schedule:
+    # 每天 5 个时间点（UTC），对应北京时间 09:07 / 12:07 / 15:07 / 18:07 / 21:07
+    - cron: "7 1,4,7,10,13 * * *"
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: "只查询状态，不执行写操作"
+        type: boolean
+        default: false
+
+concurrency:
+  group: wbauto-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 自检
+        run: python -m wbauto --diagnose
+
+      - name: 签到 + 派猫猫旅行
+        env:
+          WB_REFRESH_TOKEN: ${{ secrets.WB_REFRESH_TOKEN }}
+          WB_ACCESS_TOKEN: ${{ secrets.WB_ACCESS_TOKEN }}
+          WB_DOMAIN: ${{ secrets.WB_DOMAIN }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          BARK_URL: ${{ secrets.BARK_URL }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          WB_SUCCESS_NOTIFY: ${{ secrets.WB_SUCCESS_NOTIFY }}
+        run: |
+          if [ "${{ inputs.check_only }}" = "true" ]; then
+            python -m wbauto --channel token --check-only --json
+          else
+            python -m wbauto --channel token --json
+          fi
+
+      - name: 写入运行摘要
+        if: always()
+        run: |
+          {
+            echo "### WorkBuddy 每日积分"
+            echo '```'
+            tail -n 20 ~/.workbuddy/wbauto/run.log 2>/dev/null || echo "（无本地日志，Actions 环境不落盘）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

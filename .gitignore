@@ -1,0 +1,25 @@
+# 凭据与密钥（绝不入库）
+notify.json
+*.info
+.env
+.env.*
+token*.json
+*credential*
+*secret*
+
+# 运行日志
+run.log
+*.out.log
+*.err.log
+cron.log
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# 系统
+.DS_Store
