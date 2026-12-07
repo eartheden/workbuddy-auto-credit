@@ -9,7 +9,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 PYTHON="$(command -v python3)"
 
 # 兜底时间点：早中晚各一次，脚本幂等，重复执行无副作用
-HOURS=(9 12 15 18 21)
+HOURS=(0 5 9)
 
 if [ ! -f "$PROJECT_DIR/wbauto/cli.py" ]; then
   echo "✗ 未找到 $PROJECT_DIR/wbauto/cli.py，请传入正确的项目路径" >&2
@@ -47,7 +47,7 @@ PLIST_HEAD
     cat <<PLIST_ITEM
     <dict>
       <key>Hour</key><integer>$h</integer>
-      <key>Minute</key><integer>7</integer>
+      <key>Minute</key><integer>$([ "$h" = "0" ] && echo 10 || echo 30)</integer>
     </dict>
 PLIST_ITEM
   done
@@ -63,6 +63,6 @@ launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 echo "✓ 已安装：$PLIST"
-echo "  执行时间：每天 $(IFS=,; echo "${HOURS[*]}") 点 07 分"
+echo "  执行时间：每天 00:10 / 05:30 / 09:30（确定性动作点，不轮询）"
 echo "  立即测试：launchctl kickstart -p gui/$(id -u)/$LABEL"
 echo "  卸载：bash scripts/uninstall_macos.sh"

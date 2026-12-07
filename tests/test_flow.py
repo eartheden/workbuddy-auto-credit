@@ -231,13 +231,56 @@ def test_wbipc_proof_vector():
           p1 != compute_proof("tk", "client", "/e.sock", "cn2", "sn"))
 
 
+def test_next_action_determinism():
+    """下一个动作点必须是确定的，不靠轮询猜。"""
+    print("计划：按接口状态算出确定的下次动作")
+    cases = [
+        ("在途旅行 → 到点领取",
+         {"status": "ok", "checkin": {"action": "already"},
+          "travel": {"action": "waiting", "arrive_at": 1000,
+                     "reward_credit": 10}}, "claim"),
+        ("已到达未领 → 立即领取",
+         {"status": "ok", "checkin": {"action": "already"},
+          "travel": {"action": "status", "state": "arrived",
+                     "reward_credit": 10}}, "claim"),
+        ("今日未签 → 立即签到",
+         {"status": "ok", "checkin": {"action": "status", "checked_in": False},
+          "travel": {"action": "status", "state": "idle",
+                     "daily_limit_reached": False}}, "checkin"),
+        ("已签 + 空闲未达上限 → 立即派出",
+         {"status": "ok", "checkin": {"action": "status", "checked_in": True},
+          "travel": {"action": "status", "state": "idle",
+                     "daily_limit_reached": False}}, "depart"),
+        ("全部完成 → 无动作",
+         {"status": "ok", "checkin": {"action": "already"},
+          "travel": {"action": "limit", "state": "idle",
+                     "daily_limit_reached": True}}, "none"),
+        ("执行失败 → 定时重试",
+         {"status": "error", "error": "boom"}, "retry"),
+    ]
+    for name, res, want in cases:
+        got = cli.compute_next(res)["action"]
+        check(name, got == want, "得到 %s" % got)
+    # 在途旅行的动作点 = arrive_at + 固定缓冲，不是「下次轮询时」
+    import time as _t
+    future = int(_t.time()) + 3600
+    nxt = cli.compute_next({"status": "ok", "checkin": {"action": "already"},
+                            "travel": {"action": "waiting", "arrive_at": future,
+                                       "reward_credit": 10}})
+    check("动作点 = arrive_at + 缓冲",
+          nxt["at"] == future + cli.CLAIM_BUFFER, nxt)
+    check("等待秒数与动作点一致",
+          abs(nxt["wait_seconds"] - (nxt["at"] - int(_t.time()))) <= 2, nxt)
+
+
 def main():
     for fn in (test_checkin_new, test_checkin_already, test_checkin_code_10001,
                test_checkin_inactive, test_travel_idle_depart,
                test_travel_waiting, test_travel_claim_and_redepart,
                test_travel_claim_no_redepart, test_travel_idle_limit,
                test_travel_depart_limit_response, test_travel_no_buddy,
-               test_travel_auth_error, test_wbipc_proof_vector):
+               test_travel_auth_error, test_wbipc_proof_vector,
+               test_next_action_determinism):
         fn()
     print()
     if FAILURES:

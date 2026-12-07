@@ -6,10 +6,25 @@
 
 ## 能拿到什么
 
-| 项目 | 收益 | 说明 |
-|---|---|---|
-| 每日签到 | +100 / 天 | 断签清零，所以「不断」比「多领」重要 |
-| 派猫猫旅行 | +5 ~ 10 / 天 | 每天 1 次；奖励由 Buddy 稀有度决定，UR 级实测满额 10 分 |
+| 项目 | 收益 | 重置 | 说明 |
+|---|---|---|---|
+| 每日签到 | +100 / 天 | 00:00 | 断签清零，所以「不断」比「多领」重要 |
+| 派猫猫旅行 | +5 ~ 10 / 天 | 00:00 | 每天 1 次；奖励由 Buddy 稀有度决定，UR 级实测满额 10 分 |
+
+## 时间规则（实测）
+
+确定性来自这两条规则，不需要轮询：
+
+| 规则 | 值 |
+|---|---|
+| 签到 / 旅行次数重置 | 本地时间 **00:00** |
+| 旅行时长 | 1 ~ 4 小时随机，但 `depart` 响应给出**精确 `arrive_at`** |
+| 领取时机 | 到达后随时可领；客户端在到达时写消息中心通知（`claim_status=unclaimed`） |
+
+所以每天只有**两个确定的动作点**：
+
+1. 重置后（00:00 之后）→ 签到 + 派出猫猫
+2. `arrive_at` + 缓冲 → 领取奖励
 
 ## 快速开始
 
@@ -18,11 +33,21 @@ git clone https://github.com/<you>/workbuddy-auto-credit.git
 cd workbuddy-auto-credit
 
 python3 -m wbauto --diagnose    # 环境自检（只读）
-python3 -m wbauto --check-only  # 只查状态，不做任何写操作
-python3 -m wbauto               # 签到 + 派猫猫
+python3 -m wbauto --plan        # 下一个确定动作点（只读，不写）
+python3 -m wbauto --check-only  # 当前状态（只读）
+python3 -m wbauto               # 执行该执行的动作
+python3 -m wbauto --wait        # 有在途旅行时阻塞到点再领，一次闭环
 ```
 
 要求：Python 3.8+，WorkBuddy 桌面端已登录并在运行。
+
+### `--plan` 输出示例
+
+```
+通道：wbipc
+下次动作：12-08 01:36 领取 +10 积分（到达 12-08 01:34）（12-08 01:36）
+等待：1h21m
+```
 
 ## 两条通道
 
@@ -39,12 +64,22 @@ python3 -m wbauto               # 签到 + 派猫猫
 
 ## 定时执行
 
-脚本幂等：签到和领取接口重复调用不会重复加分。所以可以放心挂多个兜底时间点。
+所有动作幂等：重复执行不会重复加分，也不会扣分。
+
+**推荐：两个确定时间点，不轮询**
+
+| 时间 | 命令 | 作用 |
+|---|---|---|
+| 00:10 | `python3 -m wbauto --wait` | 签到 + 派出 + 阻塞到 `arrive_at` 领取，一次闭环（最长 5h） |
+| 05:30 | `python3 -m wbauto` | 兜底：补签 / 补领。00:10 派出的最晚 04:10 到达，05:30 必然已到点 |
+| 09:30 | `python3 -m wbauto` | 末次兜底：覆盖 05:30 派出后的到达窗口 |
+
+不要用固定小时间隔轮询——旅行到达时间由接口精确给出，盲跑只会增加请求量。
 
 **macOS（launchd）**
 
 ```bash
-bash scripts/install_macos.sh     # 每天 9/12/15/18/21 点 07 分各跑一次
+bash scripts/install_macos.sh     # 00:10 / 05:30 / 09:30
 bash scripts/uninstall_macos.sh
 ```
 
@@ -58,7 +93,7 @@ bash scripts/install_cron.sh
 
 1. 仓库 Settings → Secrets and variables → Actions
 2. 添加 Secret `WB_REFRESH_TOKEN`（长效令牌，约 60 天有效）
-3. `.github/workflows/daily.yml` 已内置每天 5 个时间点
+3. `.github/workflows/daily.yml` 已内置 00:10 / 05:30 / 09:30 三个时间点
 
 ## 推送通知
 
@@ -84,8 +119,12 @@ bash scripts/install_cron.sh
 --no-checkin                 跳过签到
 --no-travel                  跳过猫猫旅行
 --no-redepart                领完奖励后不再自动派出
+--claim-only                 只领取已到达的奖励，不派出
 --location ID                指定旅行地点（默认随机）
 --check-only                 只查询，不写
+--plan                       输出下一个确定动作点（只读）
+--wait                       有在途旅行时阻塞到 arrive_at 再领取
+--wait-max SEC               --wait 最长阻塞秒数（默认 18000）
 --no-notify                  不推送
 --json                       输出 JSON
 --diagnose                   环境自检
